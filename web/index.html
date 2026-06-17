@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FoggyDetect — Fog-Robust Object Detection</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #faf8f6;
+      --surface: #ffffff;
+      --surface2: #fff5ee;
+      --border: #e8ddd4;
+      --orange: #e85d04;
+      --orange-light: #fff0e6;
+      --orange-dark: #c2410c;
+      --text: #1c1917;
+      --muted: #78716c;
+      --danger: #dc2626;
+      --radius: 10px;
+    }
+
+    html, body {
+      height: 100%;
+      height: 100dvh;
+      overflow: auto;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: var(--orange);
+      color: #ffffff;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-shrink: 0;
+    }
+    header h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
+    .badge {
+      background: rgba(255,255,255,0.2);
+      border: 1px solid rgba(255,255,255,0.35);
+      border-radius: 99px;
+      padding: 3px 12px;
+      font-size: 0.72rem;
+      font-weight: 500;
+    }
+    .badge-btn {
+      cursor: pointer;
+      font: inherit;
+      color: inherit;
+      transition: background .15s;
+    }
+    .badge-btn:hover, .badge-btn.open {
+      background: rgba(255,255,255,0.3);
+    }
+
+    .classes-wrap {
+      position: relative;
+      margin-left: auto;
+    }
+    .classes-popover {
+      display: none;
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      min-width: 200px;
+      background: #ffffff;
+      color: var(--text);
+      border-radius: 8px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+      padding: 12px 14px;
+      z-index: 200;
+    }
+    .classes-popover.open { display: block; }
+    .classes-popover h3 {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      color: var(--muted);
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+    .classes-popover ul {
+      list-style: none;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 12px;
+    }
+    .classes-popover li {
+      font-size: 0.82rem;
+      padding: 3px 0;
+    }
+    .classes-popover li span {
+      color: var(--orange);
+      font-weight: 700;
+      margin-right: 4px;
+    }
+
+    .main {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: grid;
+      grid-template-columns: minmax(380px, 440px) 1fr;
+      grid-template-rows: 1fr;
+      gap: 12px;
+      overflow: visible;
+      align-items: stretch;
+    }
+    @media (max-width: 800px) {
+      html, body { overflow: auto; height: auto; }
+      body { min-height: 100vh; }
+      .main { grid-template-columns: 1fr; overflow: visible; }
+    }
+
+    aside {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: visible;
+      min-height: 0;
+      max-height: none;
+    }
+
+    aside > .panel:first-child {
+      flex-shrink: 0;
+      padding: 18px;
+    }
+
+    .panel-upload .drop-zone:not(.has-preview) { min-height: 280px; }
+    .panel-upload .drop-zone {
+      padding: 40px 20px;
+    }
+    .panel-upload .input-preview img {
+      max-height: 320px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .panel h2 {
+      font-size: 0.85rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      color: var(--orange);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .panel h2.muted-title { color: var(--muted); font-size: 0.82rem; }
+
+    .icon {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+    .icon-lg {
+      width: 44px;
+      height: 44px;
+      margin: 0 auto 12px;
+      display: block;
+      color: var(--orange);
+      opacity: 0.85;
+    }
+    .btn .icon,
+    .btn-upload .icon,
+    .tab .icon {
+      width: 16px;
+      height: 16px;
+    }
+    .tab-bar .tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .btn-upload {
+      width: 100%;
+      margin-top: 10px;
+      padding: 9px;
+      background: var(--surface);
+      color: var(--orange);
+      border: 1px solid var(--orange);
+      border-radius: 8px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+    }
+    .btn-upload:hover { background: var(--orange-light); }
+    .label-row {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 6px;
+      margin-bottom: 5px;
+    }
+    .label-row > span:first-child {
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .label-row > span:first-child > span { color: var(--orange); font-weight: 700; }
+    .tip-icon {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--orange-light);
+      color: var(--orange);
+      font-size: 10px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: help;
+      flex-shrink: 0;
+      border: 1px solid #fcd9c4;
+    }
+
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 32px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .2s, background .2s;
+      background: var(--surface2);
+    }
+    .drop-zone:hover, .drop-zone.drag-over {
+      border-color: var(--orange);
+      background: var(--orange-light);
+    }
+    .drop-zone.has-preview {
+      padding: 12px;
+      border-style: solid;
+      cursor: default;
+    }
+    .drop-zone.has-preview .drop-hint { display: none; }
+    .drop-zone:not(.has-preview) { min-height: 200px; }
+    .drop-zone p { color: var(--muted); font-size: 0.84rem; line-height: 1.5; }
+    .drop-zone strong { color: var(--text); }
+    #file-input { display: none; }
+
+    .input-preview {
+      display: none;
+      width: 100%;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #f5f5f4;
+      border: 1px solid var(--border);
+    }
+    .input-preview.visible { display: block; }
+    .input-preview img {
+      width: 100%;
+      max-height: 220px;
+      object-fit: contain;
+      display: block;
+    }
+    .input-preview .preview-name {
+      padding: 6px 8px;
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-align: center;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ctrl-group { margin-bottom: 14px; }
+    .ctrl-group.ctrl-group-gap { margin-bottom: 28px; }
+    .ctrl-group label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-weight: 500;
+    }
+    .ctrl-group label span { color: var(--orange); font-weight: 700; }
+    input[type=range] { width: 100%; accent-color: var(--orange); cursor: pointer; }
+    input[type=number] {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 0.88rem;
+    }
+    input[type=number]:focus {
+      outline: none;
+      border-color: var(--orange);
+      box-shadow: 0 0 0 3px rgba(232,93,4,0.12);
+    }
+
+    .ctrl-check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.84rem;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    .ctrl-check input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--orange);
+      cursor: pointer;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 11px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s, transform .1s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+    }
+    .btn:active { transform: scale(.98); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn-detect {
+      background: var(--orange);
+      color: #ffffff;
+    }
+    .btn-detect:hover:not(:disabled) { background: var(--orange-dark); }
+    .btn-fog {
+      background: var(--surface);
+      color: var(--orange);
+      border: 2px solid var(--orange);
+      margin-top: 4px;
+    }
+    .btn-fog:hover:not(:disabled) { background: var(--orange-light); }
+    .btn-ghost {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      margin-top: 8px;
+      padding: 8px;
+      font-size: 0.82rem;
+    }
+    .btn-ghost:hover:not(:disabled) { border-color: var(--orange); color: var(--orange); }
+
+    .status-bar {
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      display: none;
+    }
+    .status-bar.info { background: var(--orange-light); color: var(--orange-dark); display: block; }
+    .status-bar.success { background: #ecfdf5; color: #047857; display: block; }
+    .status-bar.error { background: #fef2f2; color: var(--danger); display: block; }
+
+    .output-col {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .tab-bar {
+      display: flex;
+      gap: 0;
+      border-bottom: 2px solid var(--border);
+      margin-bottom: -1px;
+      flex-shrink: 0;
+    }
+    .tab {
+      padding: 10px 20px;
+      font-size: 0.86rem;
+      cursor: pointer;
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -2px;
+      font-weight: 500;
+    }
+    .tab.active {
+      color: var(--orange);
+      border-bottom-color: var(--orange);
+      font-weight: 700;
+    }
+
+    .output-panel {
+      display: none;
+      border-top-left-radius: 0;
+    }
+    .output-panel.active { display: block; }
+
+    .canvas-wrap {
+      background: #f5f5f4;
+      border-radius: var(--radius);
+      overflow: hidden;
+      min-height: 360px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border);
+    }
+    .canvas-wrap img {
+      max-width: 100%;
+      max-height: 520px;
+      object-fit: contain;
+      display: block;
+    }
+    .placeholder {
+      color: var(--muted);
+      text-align: center;
+      padding: 60px 24px;
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+
+    .det-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .det-item {
+      background: var(--surface2);
+      border-left: 3px solid var(--orange);
+      border-radius: 4px;
+      padding: 8px 12px;
+      font-size: 0.84rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .det-item .cls { font-weight: 600; color: var(--text); }
+    .det-item .conf { color: var(--orange); font-weight: 600; white-space: nowrap; }
+
+    .meta-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .meta-pill {
+      background: var(--orange-light);
+      border: 1px solid #fcd9c4;
+      border-radius: 99px;
+      padding: 4px 14px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .meta-pill strong { color: var(--orange-dark); }
+
+    .sidebar-section { display: none; }
+    .sidebar-section.active { display: block; }
+
+    [data-tip] { position: relative; }
+    .tip-icon[data-tip] {
+      cursor: help;
+      position: relative;
+      z-index: 1;
+    }
+    .tip-icon[data-tip]:hover {
+      z-index: 301;
+    }
+    .drop-zone[data-tip] { cursor: pointer; }
+    .btn[data-tip], .tab[data-tip], .badge-btn[data-tip] { cursor: pointer; }
+    [data-tip]::after {
+      content: attr(data-tip);
+      position: absolute;
+      bottom: calc(100% + 8px);
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1c1917;
+      color: #ffffff;
+      border-radius: 6px;
+      padding: 8px 11px;
+      font-size: 0.74rem;
+      font-weight: 400;
+      white-space: pre-line;
+      width: max-content;
+      max-width: 240px;
+      line-height: 1.45;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity .15s;
+      z-index: 300;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    [data-tip]:hover::after { opacity: 1; }
+    .tip-icon[data-tip]::after {
+      left: calc(100% + 8px);
+      right: auto;
+      top: 50%;
+      bottom: auto;
+      transform: translateY(-50%);
+    }
+    h2 .tip-icon[data-tip]::after {
+      top: 50%;
+      bottom: auto;
+      transform: translateY(-50%);
+    }
+    [data-tip].tip-right::after {
+      left: auto;
+      right: 0;
+      transform: none;
+    }
+    label[data-tip]::after { bottom: calc(100% + 6px); }
+    .btn[data-tip]::after { bottom: calc(100% + 6px); }
+    h2[data-tip]::after { bottom: auto; top: calc(100% + 6px); }
+    .tab[data-tip]::after { bottom: calc(100% + 6px); }
+
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--orange);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+<header>
+  <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" style="color:#fff;width:22px;height:22px"><path d="M12 3L3 8v8l9 5 9-5V8L12 3z"/><path d="M12 12l9-5M12 12v10M12 12L3 7"/></svg>
+  <h1>FoggyDetect</h1>
+  <div class="classes-wrap">
+    <button type="button" class="badge badge-btn" id="classes-badge" aria-expanded="false"
+      data-tip="Click to see all 8 object classes the model can detect">
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      YOLOv8m · 8 classes
+    </button>
+    <div class="classes-popover" id="classes-popover">
+      <h3>Detected classes</h3>
+      <ul>
+        <li><span>0</span> Car</li>
+        <li><span>1</span> Pedestrian</li>
+        <li><span>2</span> Cyclist</li>
+        <li><span>3</span> Van</li>
+        <li><span>4</span> Truck</li>
+        <li><span>5</span> Cat</li>
+        <li><span>6</span> Dog</li>
+        <li><span>7</span> Deer</li>
+      </ul>
+    </div>
+  </div>
+</header>
+
+<div class="main">
+  <aside>
+    <div class="panel panel-upload">
+      <div class="drop-zone" id="drop-zone">
+        <div class="drop-hint">
+          <svg class="icon icon-lg" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="M21 17l-5-5-4 4-2-2-5 5"/></svg>
+          <p><strong>Click or drag</strong> an image here</p>
+          <p>JPG, PNG, BMP</p>
+        </div>
+        <div class="input-preview" id="input-preview">
+          <img id="preview-img" alt="Selected image" />
+          <div class="preview-name" id="preview-name"></div>
+        </div>
+      </div>
+      <button type="button" class="btn-upload" id="upload-btn">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v10M8 9l4-4 4 4"/><path d="M4 17v2h16v-2"/></svg>
+        <span id="upload-btn-text">Upload image</span>
+      </button>
+      <input type="file" id="file-input" accept="image/*" />
+      <div id="status" class="status-bar"></div>
+    </div>
+
+    <div class="panel sidebar-section active" id="section-detection">
+      <h2>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+        Detection
+        <span class="tip-icon" data-tip="Set fog density and confidence, then run YOLOv8m detection on the foggy image.">?</span>
+      </h2>
+
+      <div class="ctrl-group ctrl-group-gap">
+        <div class="label-row">
+          <span>Fog density β = <span id="det-beta-val">0.00</span></span>
+          <span class="tip-icon" data-tip="Fog added before detection.&#10;0 = use image as-is (recommended for clear photos)&#10;0.5 = light fog&#10;2.5 = dense fog">?</span>
+        </div>
+        <input type="range" id="det-beta" min="0" max="5" step="0.05" value="0.00" />
+        <div style="display:flex;justify-content:space-between;font-size:.7rem;color:var(--muted);margin-top:2px">
+          <span>clear</span><span>dense</span>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="label-row">
+          <span>Confidence = <span id="conf-val">0.15</span></span>
+          <span class="tip-icon" data-tip="Minimum confidence to show a detection.&#10;Try 0.10–0.15 for Cyclist (weakest class)&#10;0.25 works well for Car, Pedestrian, animals">?</span>
+        </div>
+        <input type="range" id="conf-slider" min="0.05" max="0.95" step="0.05" value="0.15" />
+      </div>
+
+      <div class="ctrl-group">
+        <label class="ctrl-check">
+          <input type="checkbox" id="dehaze-check" />
+          <span>DehazeNet before detection</span>
+          <span class="tip-icon" data-tip="Path A: clean the foggy image with DehazeNet, then run YOLOv8 on the dehazed result.">?</span>
+        </label>
+      </div>
+
+      <button class="btn btn-detect" id="detect-btn" disabled>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3"/></svg>
+        Run Detection
+      </button>
+    </div>
+
+    <div class="panel sidebar-section" id="section-fog">
+      <h2 class="muted-title">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 14a4 4 0 0 0-4-4 5 5 0 0 0-9.8 1.2A3.5 3.5 0 1 0 7 18h11a3 3 0 0 0 0-6z"/></svg>
+        Fog Generator
+        <span class="tip-icon" data-tip="Synthesise photorealistic fog. Switch to Fog Output tab to view the result.">?</span>
+      </h2>
+
+      <div class="ctrl-group">
+        <div class="label-row">
+          <span>β = <span id="fog-beta-val">1.00</span></span>
+          <span class="tip-icon" data-tip="Atmospheric extinction coefficient.&#10;Higher β = thicker fog and lower visibility">?</span>
+        </div>
+        <input type="range" id="fog-beta" min="0.05" max="5" step="0.05" value="1.00" />
+      </div>
+
+      <div class="ctrl-group">
+        <div class="label-row">
+          <span>Seed (optional)</span>
+          <span class="tip-icon" data-tip="Fix the random seed for reproducible fog. Leave empty for random each time.">?</span>
+        </div>
+        <input type="number" id="seed-input" placeholder="Random" min="0" max="99999" />
+      </div>
+
+      <button class="btn btn-fog" id="fog-btn" disabled>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 14a4 4 0 0 0-4-4 5 5 0 0 0-9.8 1.2A3.5 3.5 0 1 0 7 18h11a3 3 0 0 0 0-6z"/></svg>
+        Generate Fog
+      </button>
+      <button class="btn btn-ghost" id="download-btn" disabled>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v10M8 11l4 4 4-4"/><path d="M4 19h16"/></svg>
+        Save fog image
+      </button>
+    </div>
+  </aside>
+
+  <div class="output-col">
+    <div class="tab-bar">
+      <button type="button" class="tab active" data-tab="detection">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>
+        Detection
+      </button>
+      <button type="button" class="tab" data-tab="fog">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 14a4 4 0 0 0-4-4 5 5 0 0 0-9.8 1.2A3.5 3.5 0 1 0 7 18h11a3 3 0 0 0 0-6z"/></svg>
+        Fog Output
+      </button>
+    </div>
+
+    <div class="panel output-panel active" id="tab-detection">
+      <h2>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>
+        Detection Result
+      </h2>
+      <div class="canvas-wrap" id="detect-wrap">
+        <div class="placeholder">
+          <p>Upload an image and click <strong>Run Detection</strong></p>
+        </div>
+      </div>
+      <div class="meta-row" id="det-meta" style="display:none"></div>
+      <div class="det-list" id="det-list" style="margin-top:10px"></div>
+    </div>
+
+    <div class="panel output-panel" id="tab-fog">
+      <h2 class="muted-title">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 14a4 4 0 0 0-4-4 5 5 0 0 0-9.8 1.2A3.5 3.5 0 1 0 7 18h11a3 3 0 0 0 0-6z"/></svg>
+        Foggy Image
+      </h2>
+      <div class="canvas-wrap" id="fog-wrap">
+        <div class="placeholder">
+          <p>Click <strong>Generate Fog</strong> to synthesise</p>
+        </div>
+      </div>
+      <div class="meta-row" id="fog-meta" style="display:none"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  "use strict";
+
+  const classesBadge = document.getElementById("classes-badge");
+  const classesPopover = document.getElementById("classes-popover");
+  classesBadge.addEventListener("click", e => {
+    e.stopPropagation();
+    const open = classesPopover.classList.toggle("open");
+    classesBadge.classList.toggle("open", open);
+    classesBadge.setAttribute("aria-expanded", open);
+  });
+  document.addEventListener("click", () => {
+    classesPopover.classList.remove("open");
+    classesBadge.classList.remove("open");
+    classesBadge.setAttribute("aria-expanded", "false");
+  });
+
+  const API = window.location.origin;
+  let originalFile = null;
+  let lastFoggy = null;
+
+  const dropZone    = document.getElementById("drop-zone");
+  const fileInput   = document.getElementById("file-input");
+  const uploadBtn   = document.getElementById("upload-btn");
+  const detBeta     = document.getElementById("det-beta");
+  const detBetaVal  = document.getElementById("det-beta-val");
+  const fogBeta     = document.getElementById("fog-beta");
+  const fogBetaVal  = document.getElementById("fog-beta-val");
+  const confSlider  = document.getElementById("conf-slider");
+  const confVal     = document.getElementById("conf-val");
+  const seedInput   = document.getElementById("seed-input");
+  const dehazeCheck = document.getElementById("dehaze-check");
+  const detectBtn   = document.getElementById("detect-btn");
+  const fogBtn      = document.getElementById("fog-btn");
+  const dlBtn       = document.getElementById("download-btn");
+  const statusBar   = document.getElementById("status");
+  const tabs        = document.querySelectorAll(".tab");
+  const previewWrap = document.getElementById("input-preview");
+  const previewImg  = document.getElementById("preview-img");
+  const previewName = document.getElementById("preview-name");
+  const sectionDet  = document.getElementById("section-detection");
+  const sectionFog  = document.getElementById("section-fog");
+
+  detBeta.addEventListener("input", () => detBetaVal.textContent = parseFloat(detBeta.value).toFixed(2));
+  fogBeta.addEventListener("input", () => fogBetaVal.textContent = parseFloat(fogBeta.value).toFixed(2));
+  confSlider.addEventListener("input", () => confVal.textContent = parseFloat(confSlider.value).toFixed(2));
+
+  tabs.forEach(tab => {
+    tab.addEventListener("click", () => activateTab(tab.dataset.tab));
+  });
+
+  function activateTab(name) {
+    tabs.forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+    document.getElementById("tab-detection").classList.toggle("active", name === "detection");
+    document.getElementById("tab-fog").classList.toggle("active", name === "fog");
+    sectionDet.classList.toggle("active", name === "detection");
+    sectionFog.classList.toggle("active", name === "fog");
+  }
+
+  dropZone.addEventListener("click", e => {
+    if (!dropZone.classList.contains("has-preview")) fileInput.click();
+  });
+  uploadBtn.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", e => handleFile(e.target.files[0]));
+  dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+  dropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    dropZone.classList.remove("drag-over");
+    if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+
+  function handleFile(file) {
+    if (!file || !file.type.startsWith("image/")) {
+      showStatus("Please upload a valid image.", "error");
+      return;
+    }
+    originalFile = file;
+    detectBtn.disabled = false;
+    fogBtn.disabled = false;
+    showStatus(`Loaded: ${file.name}`, "info");
+
+    const reader = new FileReader();
+    reader.onload = ev => {
+      previewImg.src = ev.target.result;
+      previewName.textContent = file.name;
+      previewWrap.classList.add("visible");
+      dropZone.classList.add("has-preview");
+      document.getElementById("upload-btn-text").textContent = "Change image";
+    };
+    reader.readAsDataURL(file);
+  }
+
+  detectBtn.addEventListener("click", runDetect);
+  fogBtn.addEventListener("click", runFog);
+
+  async function runDetect() {
+    if (!originalFile) return;
+    activateTab("detection");
+    showStatus("Running detection...", "info");
+    setLoading("detect-wrap");
+    const fd = new FormData();
+    fd.append("image", originalFile);
+    fd.append("beta", detBeta.value);
+    fd.append("conf", confSlider.value);
+    if (dehazeCheck.checked) fd.append("dehaze", "dehazenet");
+    try {
+      const resp = await fetch(`${API}/api/detect`, { method: "POST", body: fd });
+      const data = await resp.json();
+      if (data.error) { showStatus(data.error, "error"); return; }
+      showImage("detect-wrap", data.image);
+      renderDetections(data.detections);
+      renderMetaPills("det-meta", {
+        "Objects": data.num_detections,
+        "β": data.fog_meta?.beta?.toFixed(2) ?? detBeta.value,
+        "Visibility": data.fog_meta?.visibility_km ? `${data.fog_meta.visibility_km} km` : "—",
+        "DehazeNet": data.dehaze_meta?.method === "dehazenet" ? "on" : "off",
+        "Time": `${data.elapsed_ms} ms`,
+      });
+      showStatus(`${data.num_detections} objects detected`, "success");
+    } catch (err) {
+      showStatus("API error: " + err.message, "error");
+    }
+  }
+
+  async function runFog() {
+    if (!originalFile) return;
+    activateTab("fog");
+    showStatus("Generating fog...", "info");
+    setLoading("fog-wrap");
+    const fd = new FormData();
+    fd.append("image", originalFile);
+    fd.append("beta", fogBeta.value);
+    if (seedInput.value) fd.append("seed", seedInput.value);
+    try {
+      const resp = await fetch(`${API}/api/fog`, { method: "POST", body: fd });
+      const data = await resp.json();
+      if (data.error) { showStatus(data.error, "error"); return; }
+      lastFoggy = data.foggy_image;
+      showImage("fog-wrap", data.foggy_image);
+      renderMetaPills("fog-meta", {
+        "β": data.metadata?.beta?.toFixed(2),
+        "Visibility": data.metadata?.visibility_km ? `${data.metadata.visibility_km} km` : "—",
+        "Transmission": data.metadata?.transmission_mean?.toFixed(3),
+        "Time": `${data.elapsed_ms} ms`,
+      });
+      dlBtn.disabled = false;
+      showStatus(`Fog generated in ${data.elapsed_ms} ms`, "success");
+    } catch (err) {
+      showStatus("API error: " + err.message, "error");
+    }
+  }
+
+  dlBtn.addEventListener("click", () => {
+    if (!lastFoggy) return;
+    const a = document.createElement("a");
+    a.href = lastFoggy;
+    a.download = `foggy_beta${fogBeta.value}.jpg`;
+    a.click();
+  });
+
+  function setLoading(id) {
+    document.getElementById(id).innerHTML = '<div class="spinner"></div>';
+  }
+
+  function showImage(id, src) {
+    const el = document.getElementById(id);
+    el.innerHTML = "";
+    const img = new Image();
+    img.src = src;
+    img.style.maxWidth = "100%";
+    img.style.maxHeight = "520px";
+    img.style.objectFit = "contain";
+    el.appendChild(img);
+  }
+
+  function renderMetaPills(id, items) {
+    const el = document.getElementById(id);
+    el.style.display = "flex";
+    el.innerHTML = Object.entries(items).map(([k, v]) =>
+      `<span class="meta-pill">${k}: <strong>${v}</strong></span>`
+    ).join("");
+  }
+
+  function renderDetections(dets) {
+    const list = document.getElementById("det-list");
+    if (!dets?.length) {
+      list.innerHTML = '<div style="color:var(--muted);font-size:.84rem">No objects detected</div>';
+      return;
+    }
+    list.innerHTML = dets.map(d => `
+      <div class="det-item" data-cls="${d.class}">
+        <span class="cls">${d.class}</span>
+        <span class="conf">${(d.confidence * 100).toFixed(1)}%</span>
+      </div>
+    `).join("");
+  }
+
+  function showStatus(msg, type) {
+    statusBar.textContent = msg;
+    statusBar.className = `status-bar ${type}`;
+  }
+})();
+</script>
+</body>
+</html>

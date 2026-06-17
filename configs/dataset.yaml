@@ -1,0 +1,14 @@
+path: data/
+train: splits/train.txt
+val: splits/val.txt
+test: splits/test.txt
+nc: 8
+names:
+  0: Car
+  1: Pedestrian
+  2: Cyclist
+  3: Van
+  4: Truck
+  5: Cat
+  6: Dog
+  7: Deer
